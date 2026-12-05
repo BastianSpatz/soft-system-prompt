@@ -1,0 +1,6 @@
+# Study A at 0.6B: full transfer grid (paper's 8B source set + SQuAD-v2) and behaviour evaluation.
+# 8 sources x 3 seeds = 24 runs, roughly 0.5-1 h each on a 3070 (estimate), plus evaluation.
+base: base.yaml
+name: transfer_qwen3-0.6b
+sources: [sst2, mnli, squad, bioasq, drop, triviaqa, mixed, squad_v2]
+seeds: [0, 1, 2]

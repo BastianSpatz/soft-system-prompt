@@ -1,0 +1,14 @@
+# Study A at 1.7B: second scale point. bf16 + gradient checkpointing to fit 8 GB.
+# 6 sources x 2 seeds = 12 runs, roughly 2-4 h each (estimate).
+base: base.yaml
+name: transfer_qwen3-1.7b
+sources: [squad, drop, mnli, sst2, mixed, squad_v2]
+seeds: [0, 1]
+model:
+  name: Qwen/Qwen3-1.7B
+train:
+  micro_batch: 2
+  accum: 100                 # same 200 examples per iteration as 4 x 50
+  grad_checkpointing: true
+eval:
+  batch_size: 16

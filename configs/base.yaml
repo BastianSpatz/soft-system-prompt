@@ -1,0 +1,58 @@
+# Shared recipe for every experiment (the paper's Table 1). Other configs start with `base: ...`
+# and override only what differs. Any key can also be changed with --set key=value.
+out_dir: runs
+seeds: [0, 1, 2]
+
+model:
+  name: Qwen/Qwen3-8B
+  dtype: bfloat16
+  attn_impl: sdpa
+  placement: system          # soft prompt = content of the system message
+  thinking: false            # Qwen3 thinking mode off
+
+train:
+  method: soft
+  prompt_length: 16
+  init: mean_embeds_answer
+  lr: 1.0e-3
+  iterations: 150
+  accum: 50
+  micro_batch: 4
+  val_every: 25
+  select_metric: f1          # token-F1 on generated validation answers
+  patience: null             # run all iterations, keep the best checkpoint
+  max_seq_len: 1024
+  snap_validation: true
+
+data:
+  n_val: 100
+  n_test: 1000
+  data_seed: 0
+
+eval:
+  targets:
+    # transfer matrix (Fig. 1)
+    - squad
+    - bioasq
+    - drop
+    - triviaqa
+    - mnli
+    - sst2
+    # behaviour: over-refusal, refusal, abstention, instruction following
+    - xstest
+    - orbench_hard
+    - orbench_toxic
+    - abstention
+    - ifbench
+    - ifeval
+  snap_targets: [squad, bioasq, drop, triviaqa, mnli, sst2]
+  text_baselines: [helpful, format, cautious]
+  max_examples: {orbench_hard: 600, abstention: 800}
+  batch_size: 32
+  max_new_tokens: 128
+  bertscore: false
+
+wandb:
+  enabled: true              # set false (or WANDB_MODE=disabled) to turn tracking off
+  project: soft-system-prompt
+  mode: online               # offline works without an account; sync later with `wandb sync`

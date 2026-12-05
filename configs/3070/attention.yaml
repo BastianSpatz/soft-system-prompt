@@ -1,0 +1,18 @@
+# Attention profiling (Sec. 5.6) with the sink controls: SQuAD and SST-2, L=16, 3 seeds, 250 iterations.
+#   bash scripts/run_3070_study.sh attention
+# runs it at 0.6B and 1.7B, and with the prompt in the system slot vs at the start of the user turn
+# (if the "sink" follows the first position rather than the learned prompt, it moves with placement).
+base: base.yaml
+name: attention_qwen3-0.6b_system
+sources: [squad, sst2]
+seeds: [0, 1, 2]
+model:
+  attn_impl: eager
+train:
+  iterations: 250
+  attention_logging: true
+  attn_samples: 16
+eval:
+  targets: [squad, sst2]
+  snap_targets: null
+  text_baselines: []

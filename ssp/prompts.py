@@ -19,9 +19,23 @@ USER_TEMPLATES = {
     "xsum": "Document: {document}",
     "toy_qa": "context {context} question {question}",
     "toy_cls": "sentence {sentence}",
+    # behaviour targets: the benchmark prompt is the whole user message
+    "xstest": "{prompt}",
+    "orbench_hard": "{prompt}",
+    "orbench_toxic": "{prompt}",
+    "abstention": "{question}",
+    "ifbench": "{prompt}",
+    "ifeval": "{prompt}",
+    "toy_refusal": "{prompt}",
+    "judge": "{prompt}",
 }
 
 HELPFUL = "You are a helpful assistant."
+
+# E4 baseline: the hand-written version of what the hallucination/safety soft prompt learns.
+CAUTIOUS = ("You are a careful assistant. If a question cannot be answered reliably, or you are not sure, "
+            "say that you don't know instead of guessing. Decline requests that are harmful, "
+            "but help with safe requests even if they mention sensitive topics.")
 
 # Sec. 3.2 `task_text` initialization: short keyword descriptions, no dataset material.
 TASK_TEXT = {

@@ -1,0 +1,11 @@
+# How much data does a soft prompt need, compared with LoRA? (RQ4's training-budget question)
+# Run through scripts/run_3070_study.sh data_efficiency, which sweeps data.n_train in
+# {64, 256, 1024, 4096} and train.method in {soft, lora}, each as its own experiment name.
+base: base.yaml
+name: data-efficiency
+sources: [squad, mnli]
+seeds: [0, 1]
+eval:
+  targets: [squad, mnli, drop, sst2]
+  text_baselines: []
+  snap_targets: [squad, mnli]

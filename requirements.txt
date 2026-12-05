@@ -7,6 +7,9 @@ tokenizers>=0.20
 pyyaml>=6.0
 numpy>=1.26
 pytest>=8.0
+wandb>=0.19
+# instruction-following verifiers for IFBench and IFEval
+ifbench @ git+https://github.com/allenai/IFBench
 # optional
 bert-score>=0.3.13      # eval.bertscore / train.select_metric=bertscore
-# bitsandbytes>=0.43    # model.load_in_4bit (bigger models on small GPUs)
+bitsandbytes>=0.43      # model.load_in_4bit (Qwen3-4B on an 8 GB GPU); remove if it fails to install

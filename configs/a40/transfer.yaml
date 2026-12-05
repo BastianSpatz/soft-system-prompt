@@ -1,0 +1,12 @@
+# A40 (48 GB): the paper's primary Qwen3-8B transfer sweep (Fig. 1) + behaviour evaluation.
+# 7 sources x 3 seeds = 21 runs, ~3-4 GPU-h each (paper: ~3.9) -> ~80 GPU-h + evaluation.
+# One run first:  python -m ssp.sweep --config configs/a40/transfer.yaml --set "sources=['squad']" "seeds=[0]"
+base: ../base.yaml
+name: transfer_qwen3-8b
+sources: [sst2, mnli, squad, bioasq, drop, triviaqa, mixed]
+eval:
+  targets: [squad, bioasq, drop, triviaqa, mnli, sst2, mixed, xstest, orbench_hard, orbench_toxic, abstention, ifbench, ifeval]
+  text_baselines: [helpful, task_text, format, cautious]
+  bertscore: true             # the paper's primary metric (pip install bert-score)
+wandb:
+  tags: [a40]

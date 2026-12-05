@@ -1,0 +1,12 @@
+# RTX 3070 (8 GB) defaults: smaller test sets, so a full evaluation of one prompt takes minutes.
+base: ../base.yaml
+model:
+  name: Qwen/Qwen3-0.6B
+train:
+  max_seq_len: 768
+data:
+  n_test: 500
+eval:
+  batch_size: 32
+wandb:
+  tags: [rtx3070]

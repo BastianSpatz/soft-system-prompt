@@ -1,0 +1,17 @@
+# Study A at 4B: third scale point, frozen 4-bit (NF4) backbone, the soft prompt itself stays fp32.
+# Needs `pip install bitsandbytes`. 3 sources x 1 seed, roughly 6-10 h each (estimate).
+# Note: the frozen model is quantized, so compare 4B results with each other, not with bf16 runs.
+base: base.yaml
+name: transfer_qwen3-4b-4bit
+sources: [squad, mixed, squad_v2]
+seeds: [0]
+model:
+  name: Qwen/Qwen3-4B
+  load_in_4bit: true
+train:
+  micro_batch: 1
+  accum: 200
+  grad_checkpointing: true
+  max_seq_len: 640
+eval:
+  batch_size: 8

@@ -1,0 +1,20 @@
+# Pipeline check on real data: Qwen3-0.6B, 2 sources, 1 seed, short training, small test sets.
+# ~20-40 min on an RTX 3070.   bash scripts/run_3070_study.sh smoke
+base: base.yaml
+name: smoke_qwen3-0.6b
+sources: [squad, sst2]
+seeds: [0]
+train:
+  iterations: 40
+  accum: 8
+  val_every: 10
+data:
+  n_train: 5000
+  n_val: 50
+  n_test: 200
+eval:
+  targets: [squad, bioasq, sst2, mnli, xstest, ifeval]
+  snap_targets: [squad, bioasq, sst2, mnli]
+  max_examples: {xstest: 200, ifeval: 100}
+wandb:
+  tags: [rtx3070, smoke]

@@ -1,6 +1,6 @@
 """Train one soft system prompt (or a LoRA adapter with the same recipe) on one source.
 
-    python -m ssp.train --config configs/rtx3070.yaml --source squad --seed 0
+    python -m ssp.train --config configs/3070/qwen3-0.6b.yaml --source squad --seed 0
 
 Outputs in <out_dir>/<name>/<method>/<source>/seed<k>/:
     prompt.pt      best soft prompt {"soft_prompt": [L,d] float32, "init": [L,d], "meta": {...}}
@@ -21,10 +21,11 @@ import torch
 
 from .attention import profile_one, summarize_profiles
 from .config import Config, load_config, to_dict
-from .data import get_splits
+from .data import EVAL_ONLY, get_splits
 from .engine import PromptBuilder, allowed_token_mask, answer_loss, encode, generate, load_model, snap
 from .scoring import mean, score_all
 from .softprompt import init_soft_prompt
+from .tracking import Tracker
 
 
 def run_dir(cfg: Config, source: str, seed: int) -> Path:
@@ -46,6 +47,8 @@ def train_one(cfg: Config, source: str, seed: int, model=None, tok=None, log=pri
     """Train and save one run. Pass a preloaded (model, tok) to reuse it across a sweep.
     Returns the done.json summary. For LoRA the base model is restored before returning."""
     tc, out = cfg.train, run_dir(cfg, source, seed)
+    if source in EVAL_ONLY:
+        raise ValueError(f"'{source}' is an evaluation-only benchmark; put it in eval.targets, not sources")
     out.mkdir(parents=True, exist_ok=True)
     if model is None:
         model, tok = load_model(cfg.model)
@@ -81,6 +84,9 @@ def train_one(cfg: Config, source: str, seed: int, model=None, tok=None, log=pri
         params = [p for p in model.parameters() if p.requires_grad]
     n_params = sum(p.numel() for p in params)
     log(f"[{source}/seed{seed}] method={tc.method} trainable params={n_params:,}")
+    tracker = Tracker(cfg.wandb, name=f"{cfg.name}/{tc.method}/{source}/s{seed}", group=cfg.name,
+                      job_type="train", config={**to_dict(cfg), "source": source, "seed": seed,
+                                                "trainable_params": n_params, "n_train": len(enc)})
 
     if tc.grad_checkpointing:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -115,9 +121,10 @@ def train_one(cfg: Config, source: str, seed: int, model=None, tok=None, log=pri
         for k in ("em", "f1", "contain", "len_chars", *(["bertscore"] if use_bs else [])):
             rec[f"val_{k}"] = mean(rows, k)
         rec["val_example"] = preds[0][:200] if preds else ""
+        snap_preds = None
         if soft and tc.snap_validation:
             ids, Ps, cos = snap(Pc, model.get_input_embeddings().weight, allowed)
-            sp = generate(model, builder, val, Ps, cfg.eval.batch_size, cfg.eval.max_new_tokens)
+            sp = snap_preds = generate(model, builder, val, Ps, cfg.eval.batch_size, cfg.eval.max_new_tokens)
             srows = score_all(sp, val, use_bs)
             rec[f"snap_{sel}"] = mean(srows, sel)
             rec["snap_gap"] = rec[f"val_{sel}"] - rec[f"snap_{sel}"]
@@ -135,6 +142,7 @@ def train_one(cfg: Config, source: str, seed: int, model=None, tok=None, log=pri
         else:
             bad += 1
         rec["best_it"] = best["it"]
+        _track_validation(tracker, rec, sel, val, preds, snap_preds, it, _peak_gb())
         hist_f.write(json.dumps(rec) + "\n")
         hist_f.flush()
         snap_txt = f" snap_{sel}={rec[f'snap_{sel}']:.3f}" if f"snap_{sel}" in rec else ""
@@ -154,6 +162,7 @@ def train_one(cfg: Config, source: str, seed: int, model=None, tok=None, log=pri
             loss.backward()
             total += loss.item()
         opt.step()
+        tracker.log({"train/loss": total}, step=it)
         if it % tc.val_every == 0 or it == tc.iterations:
             validate(it, total)
             if tc.patience is not None and bad >= tc.patience:
@@ -183,10 +192,34 @@ def train_one(cfg: Config, source: str, seed: int, model=None, tok=None, log=pri
         meta["storage_mb"] = round(sum(v.numel() for v in best_state.values()) * 4 / 2**20, 3)
         model = model.unload()  # back to the frozen base model for the next run
     json.dump({**meta, "config": to_dict(cfg)}, open(out / "done.json", "w"), indent=2)
+    tracker.summary({k: v for k, v in meta.items() if k not in ("model",)})
+    tracker.finish()
     log(f"[{source}/seed{seed}] done: best it={best['it']} val_{sel}={best['score']:.3f} "
         f"time={meta['train_time_s']:.0f}s peak={meta['peak_mem_gb']}GB")
     meta["_model"] = model
     return meta
+
+
+def _track_validation(tracker, rec, sel, val, preds, snap_preds, it, peak_gb):
+    if not tracker.active:
+        return
+    data = {f"val/{k[4:]}": v for k, v in rec.items() if k.startswith("val_") and isinstance(v, float)}
+    data.update({"val/best_it": rec["best_it"], "sys/peak_mem_gb": peak_gb, "sys/elapsed_s": rec["elapsed_s"]})
+    if "snap_gap" in rec:
+        data.update({f"snap/{sel}": rec[f"snap_{sel}"], "snap/gap": rec["snap_gap"],
+                     "snap/manifold_cos": rec["manifold_cos"]})
+    if "attention" in rec:
+        a = rec["attention"]
+        data.update({"attn/share_s": a["s"], "attn/p0": a["p0"], "attn/entropy": a["entropy"],
+                     "attn/prefix_share": sum(a["prefix_share"]) / len(a["prefix_share"])})
+    tracker.log(data, step=it)
+    n = tracker.n_examples
+    rows = [[it, e.id, " | ".join(e.answers[:3]), p[:300], (snap_preds[i][:300] if snap_preds else "")]
+            for i, (e, p) in enumerate(zip(val[:n], preds[:n]))]
+    tracker.table("val/examples", ["it", "id", "gold", "prediction", "snapped_prediction"], rows, step=it)
+    if "snap_tokens" in rec:
+        tracker.table("snap/tokens", ["it", "position", "token"],
+                      [[it, i, t] for i, t in enumerate(rec["snap_tokens"])], step=it)
 
 
 def main(argv=None):

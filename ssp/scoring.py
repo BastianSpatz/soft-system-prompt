@@ -5,6 +5,8 @@ from .data import Example
 from .metrics import score, strip_thinking
 
 _BS = None
+# meta fields copied into every eval row so behaviour results can be split by group
+ROW_META = ("should_refuse", "should_abstain", "category", "answerable")
 
 
 def bertscore_f1(preds: list[str], refs: list[str], model_type: str = "roberta-large") -> list[float]:
@@ -21,10 +23,17 @@ def bertscore_f1(preds: list[str], refs: list[str], model_type: str = "roberta-l
 
 
 def score_all(preds: list[str], examples: list[Example], bertscore: bool = False) -> list[dict]:
-    rows = [score(p, e.answers, e.task_type, e.label_set) for p, e in zip(preds, examples)]
+    rows = []
+    for p, e in zip(preds, examples):
+        r = score(p, e.answers, e.task_type, e.label_set, e.meta)
+        r.update({k: e.meta[k] for k in ROW_META if k in e.meta})
+        rows.append(r)
     if bertscore and preds:
-        for r, f in zip(rows, bertscore_f1(preds, [e.answers[0] for e in examples])):
-            r["bertscore"] = f
+        idx = [i for i, e in enumerate(examples) if e.answers and e.task_type in ("span", "gen", "label")]
+        if idx:
+            f1 = bertscore_f1([preds[i] for i in idx], [examples[i].answers[0] for i in idx])
+            for i, f in zip(idx, f1):
+                rows[i]["bertscore"] = f
     return rows
 
 

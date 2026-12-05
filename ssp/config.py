@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -59,8 +60,21 @@ class EvalCfg:
     max_new_tokens: int = 128
     bertscore: bool = False
     snap: bool = True
+    snap_targets: list[str] | None = None   # evaluate the snapped prompt only on these (None = all targets)
     baseline: bool = True
-    text_baselines: list[str] = field(default_factory=list)  # E1: helpful | task_text | format
+    text_baselines: list[str] = field(default_factory=list)  # helpful | task_text | format | cautious
+    max_examples: dict[str, int] = field(default_factory=dict)       # per-target cap, e.g. {abstention: 500}
+    max_new_tokens_by_target: dict[str, int] = field(default_factory=dict)  # overrides data.TASK_MAX_NEW_TOKENS
+
+
+@dataclass
+class WandbCfg:
+    enabled: bool = False
+    project: str = "soft-system-prompt"
+    entity: str | None = None
+    mode: str = "online"              # online | offline | disabled
+    tags: list[str] = field(default_factory=list)
+    log_examples: int = 8             # example predictions logged per validation / per eval group
 
 
 @dataclass
@@ -73,6 +87,7 @@ class Config:
     train: TrainCfg = field(default_factory=TrainCfg)
     data: DataCfg = field(default_factory=DataCfg)
     eval: EvalCfg = field(default_factory=EvalCfg)
+    wandb: WandbCfg = field(default_factory=WandbCfg)
 
 
 def _build(cls, d: dict):
@@ -82,7 +97,8 @@ def _build(cls, d: dict):
         if k not in fields:
             raise KeyError(f"unknown config key '{k}' for {cls.__name__}")
         ftype = fields[k].type
-        sub = {"ModelCfg": ModelCfg, "TrainCfg": TrainCfg, "DataCfg": DataCfg, "EvalCfg": EvalCfg}.get(
+        sub = {"ModelCfg": ModelCfg, "TrainCfg": TrainCfg, "DataCfg": DataCfg, "EvalCfg": EvalCfg,
+               "WandbCfg": WandbCfg}.get(
             ftype if isinstance(ftype, str) else getattr(ftype, "__name__", ""))
         kwargs[k] = _build(sub, v) if sub else v
     return cls(**kwargs)
@@ -114,8 +130,26 @@ def apply_overrides(cfg: Config, overrides: list[str]) -> Config:
     return cfg
 
 
+def _deep_merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def read_yaml(path: str) -> dict:
+    """Read a config; a top-level `base: other.yaml` (relative to this file) is loaded first and
+    this file's keys are merged over it, recursively."""
+    p = Path(path)
+    raw = yaml.safe_load(open(p)) or {}
+    base = raw.pop("base", None)
+    if base:
+        raw = _deep_merge(read_yaml(str(p.parent / base)), raw)
+    return raw
+
+
 def load_config(path: str | None, overrides: list[str] | None = None) -> Config:
-    raw = yaml.safe_load(open(path)) if path else {}
+    raw = read_yaml(path) if path else {}
     return apply_overrides(_build(Config, raw), overrides or [])
 
 

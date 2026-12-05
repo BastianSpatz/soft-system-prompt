@@ -1,0 +1,8 @@
+# A40: the hallucination/safety prompt (Sec. 5.9) trained on SQuAD-v2, vs LoRA on the same data,
+# evaluated on the behaviour benchmarks. LoRA:  --set name=safety-lora_qwen3-8b train.method=lora
+base: transfer.yaml
+name: safety_qwen3-8b
+sources: [squad_v2]
+eval:
+  targets: [squad, squad_v2, xstest, orbench_hard, orbench_toxic, abstention, ifbench, ifeval]
+  snap_targets: [squad, squad_v2]

@@ -1,8 +1,8 @@
 """Run a whole experiment: train every (source, seed) in the config, then evaluate and summarize.
 
-    python -m ssp.sweep --config configs/rtx3070.yaml
-    python -m ssp.sweep --config configs/a40.yaml --set seeds=[0] sources=['squad']
-    python -m ssp.sweep --config configs/a40.yaml --only eval
+    python -m ssp.sweep --config configs/3070/qwen3-0.6b.yaml
+    python -m ssp.sweep --config configs/a40/transfer.yaml --set seeds=[0] sources=['squad']
+    python -m ssp.sweep --config configs/a40/transfer.yaml --only eval
 
 The model is loaded once and reused. Finished runs (done.json) and finished evaluations are
 skipped, so an interrupted sweep resumes where it stopped.
@@ -20,7 +20,7 @@ import torch
 from .config import load_config, to_dict
 from .engine import load_model
 from .evaluate import evaluate
-from .summarize import load, matrices
+from .summarize import behaviour_table, load, matrices
 from .train import run_dir, train_one
 
 
@@ -62,7 +62,9 @@ def main(argv=None):
     if args.only != "train":
         out = evaluate(cfg, model, tok, log=log)
         rows = load(str(out))
-        text = "\n\n".join(matrices(rows, m) for m in (["em", "contain", "f1"] + (["bertscore"] if cfg.eval.bertscore else [])))
+        parts = [matrices(rows, m) for m in (["em", "contain", "f1"] + (["bertscore"] if cfg.eval.bertscore else []))]
+        parts.append(behaviour_table(rows))
+        text = "\n\n".join(p for p in parts if p)
         (root / "summary.md").write_text(text + "\n")
         log("\n" + text)
         log(f"summary written to {root / 'summary.md'}")

@@ -1,0 +1,12 @@
+# LoRA comparison at 0.6B (Sec. 5.10): rank 8 on q/v, identical recipe, data and evaluation.
+# Rank 1: --set name=lora-r1_qwen3-0.6b train.lora_r=1 train.lora_alpha=2
+base: base.yaml
+name: lora-r8_qwen3-0.6b
+sources: [squad, drop, mnli, sst2, mixed, squad_v2]
+seeds: [0, 1, 2]
+train:
+  method: lora
+  lora_r: 8
+  lora_alpha: 16
+eval:
+  text_baselines: []

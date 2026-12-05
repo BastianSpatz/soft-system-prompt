@@ -1,21 +1,32 @@
 # soft-system-prompt
 
-Code for *Soft System Prompt Optimization and Analysis for Instruction-Tuned Language Models*: train a soft
-system prompt on a frozen chat model, evaluate it across datasets, snap it to real tokens, profile its attention,
-and compare with LoRA and with hand-written system prompts.
+Code for *Soft System Prompt Optimization and Analysis for Instruction-Tuned Language Models*.
 
-Same code on any GPU, from an RTX 3070 (8 GB, Qwen3-0.6B) to an A40 (48 GB, Qwen3-8B). Only the config changes.
+It trains a **soft system prompt** (16 learned vectors in the system-message slot of a frozen chat model) and
+measures what it changes: accuracy and answer format across datasets, how much survives snapping to real tokens,
+where attention goes, how it compares with LoRA and with hand-written system prompts, and how it shifts
+refusal, abstention and instruction following.
+
+The same code runs on an **RTX 3070 (8 GB)** for Qwen3-0.6B / 1.7B / 4B-4bit and on an **A40 (48 GB)** for
+Qwen3-8B. Only the config changes. Every run is tracked in **Weights & Biases** and resumes after interruption.
+
+| Doc | What's in it |
+| --- | --- |
+| [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) | every study: the question, the design, how to run it, how to read the result |
+| [docs/DATASETS.md](docs/DATASETS.md) | every dataset: source, splits, size, metric, caveats |
 
 ## Quick start
 
 ```bash
-git clone git@github.com:BastianSpatz/soft-system-prompt.git && cd soft-system-prompt
-bash scripts/setup.sh                # venv, dependencies, 26 CPU tests (~5 s)
+git clone https://github.com/BastianSpatz/soft-system-prompt.git && cd soft-system-prompt
+bash scripts/setup.sh                       # venv, dependencies, ~45 CPU tests (under a minute)
 source .venv/bin/activate
-bash scripts/smoke_3070.sh           # real data, Qwen3-0.6B, ~20-40 min on a 3070
+wandb login                                 # once (or run with: wandb.mode=offline)
+bash scripts/export_abstentionbench.sh      # once, optional: the abstention benchmark
+bash scripts/run_3070_study.sh smoke        # ~30 min on an RTX 3070: real data, end to end
 ```
 
-The smoke run prints a transfer matrix (gain over the no-system-prompt baseline) and side-by-side outputs:
+The smoke run ends with a transfer matrix, a behaviour table and side-by-side answers, e.g.:
 
 ```
 **56be4db0...**  gold: ['Denver Broncos']
@@ -24,79 +35,77 @@ The smoke run prints a transfer matrix (gain over the no-system-prompt baseline)
 - continuous/squad: 'Denver Broncos'                              (em=1, contain=1)
 - snapped/squad: 'The Denver Broncos won ...'                     (em=0, contain=1)
 ```
-(Illustrative. Your numbers come from your run.)
+(Illustrative: your numbers come from your run.)
 
-## Scaling up
+## Experiments at a glance
 
-| Config | GPU | Model | What it reproduces | Runs | Rough time |
-| --- | --- | --- | --- | --- | --- |
-| `rtx3070_smoke.yaml` | 8 GB | Qwen3-0.6B | pipeline check, example outputs | 2 | 20-40 min |
-| `rtx3070.yaml` | 8 GB | Qwen3-0.6B | 0.6B transfer grid (6 sources x 3 seeds) | 18 | 1-2 days |
-| `attention.yaml` | 8 GB (0.6B) / 48 GB (8B) | any Qwen3 | Sec. 5.6 attention profile + sink controls | 6 | 0.5-1 day |
-| `a40.yaml` | 48 GB | Qwen3-8B | Fig. 1 soft-prompt transfer + E1 text baselines | 21 | ~80 GPU-h |
-| `a40_lora.yaml` | 48 GB | Qwen3-8B | Sec. 5.10 LoRA rank 8 (rank 1 via `--set`) | 21 | ~65 GPU-h |
+| Study | Question | 3070 command | A40 config |
+| --- | --- | --- | --- |
+| Smoke | does everything run, what do outputs look like? | `run_3070_study.sh smoke` | - |
+| A. Transfer + behaviour | when do soft prompts help, what transfers, format or content? vs hand-written prompts? safety side effects? | `transfer-0.6b`, `transfer-1.7b`, `transfer-4b` | `configs/a40/transfer.yaml` |
+| B. LoRA | what does weight-space adaptation add at equal recipe? | `lora-0.6b` | `configs/a40/lora.yaml` |
+| C. Attention | is position 0 a learned sink or just the first slot? | `attention` | `--set model.name=Qwen/Qwen3-8B` on `configs/3070/attention.yaml` |
+| D. Data efficiency | how much data does a soft prompt need vs LoRA? | `data-efficiency` | - |
+| E. Safety prompt | does a prompt trained on SQuAD-v2 abstain more, and at what cost? | part of A (`squad_v2` source) | `configs/a40/safety.yaml` |
+| Judge | paper-grade refusal/abstention labels | `judge` | `python -m ssp.judge --config ...` |
 
-Times are estimates from the paper's 3.9 GPU-h per 8B run. Do one run first and scale:
-
-```bash
-python -m ssp.sweep --config configs/a40.yaml --set "sources=['squad']" "seeds=[0]"
-bash scripts/run_a40.sh configs/a40.yaml          # then the full sweep in the background (resumable)
-```
-
-Any setting can be overridden from the command line, e.g. a bigger model on the 3070:
-`--set model.name=Qwen/Qwen3-1.7B train.micro_batch=2 train.grad_checkpointing=true`,
-or 4-bit for 4B: `model.load_in_4bit=true` (needs `bitsandbytes`).
+Run time estimates and the reasoning behind each design are in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md).
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
-| `python -m ssp.sweep --config C` | train every (source, seed), then evaluate and summarize; skips finished work |
+| `python -m ssp.sweep --config C [--set k=v ...]` | train every (source, seed), evaluate, write `summary.md`; skips finished work |
 | `python -m ssp.train --config C --source squad --seed 0` | one training run |
-| `python -m ssp.evaluate --config C` | evaluate all finished runs on all targets (baseline, text prompts, continuous, snapped, LoRA) |
-| `python -m ssp.summarize runs/NAME/eval.jsonl --metric em contain --examples 3` | transfer matrices + example outputs |
+| `python -m ssp.evaluate --config C` | evaluate all finished runs on all targets |
+| `python -m ssp.summarize runs/NAME/eval.jsonl --examples 3 --target squad` | transfer matrices, behaviour table, example outputs |
+| `python -m ssp.judge --config runs/NAME/config.resolved.json --judge-model Qwen/Qwen3-8B --load-in-4bit` | LLM-judge refusal/abstention, writes `eval_judged.jsonl` |
+| `bash scripts/run_a40.sh configs/a40/transfer.yaml` | long A40 job in the background (resumable) |
+
+Any config value can be overridden: `--set model.name=Qwen/Qwen3-1.7B train.micro_batch=2 wandb.mode=offline`.
+
+## Configs
+
+```
+configs/base.yaml              shared recipe (paper Table 1), evaluation targets, W&B settings
+configs/3070/base.yaml         8 GB defaults (Qwen3-0.6B, 500 test examples per target)
+configs/3070/*.yaml            smoke, qwen3-0.6b, qwen3-1.7b, qwen3-4b-4bit, qwen3-0.6b_lora, attention, data_efficiency
+configs/a40/*.yaml             transfer (Qwen3-8B), lora, safety
+```
+A config starts with `base: <file>` and overrides only what differs.
 
 ## Outputs
 
 ```
-runs/<name>/
-  soft/<source>/seed<k>/prompt.pt       best prompt [L, d] + init + last + metadata
-  soft/<source>/seed<k>/history.jsonl   per validation: loss, val EM/F1/containment/length,
-                                        snapped score + gap + snapped tokens, manifold cosine, attention
-  lora/<source>/seed<k>/adapter/        LoRA runs
+runs/<experiment>/
+  config.resolved.json                  the exact settings used
+  soft|lora/<source>/seed<k>/
+      prompt.pt | adapter/              best soft prompt [L, d] (+ init, last) or LoRA adapter
+      history.jsonl                     per validation: loss, EM/F1/containment/length, snapped score,
+                                        snapped tokens, manifold cosine, attention statistics
+      done.json                         best iteration, params, storage, time, peak memory
   eval.jsonl                            every prediction with its scores
-  summary.md                            transfer matrices
+  eval_judged.jsonl                     same, with LLM-judged refusal/abstention (after `ssp.judge`)
+  summary.md                            transfer matrices (EM, containment, F1) + behaviour table
+  sweep.log
 ```
 
-## Method, mapped to the paper
+## Weights & Biases
 
-- **Soft prompt** (Sec. 3.1): `L x d` trainable matrix in the **system-message slot** of the chat template
-  (`model.placement: system`; falls back to the start of the user turn for templates without a system role, e.g. Gemma-2;
-  `prefix` puts it before BOS). Loss = Eq. 1, per-example mean CE over answer tokens + end-of-turn token.
-- **Checkpoint selection**: generate on the validation set every `val_every` iterations, keep the best by `select_metric`.
-- **Initializations** (Sec. 3.2): `mean_embeds_answer`, `mean_embeds_question` (k-means), `topk`, `random_vocab`, `text`, `task_text`.
-- **Snap validation** (Sec. 3.3, Eq. 2): nearest non-special token by cosine, evaluated in parallel; gap logged.
-- **Attention** (Sec. 3.4, Eq. 3): `s`, `p0`, entropy, per-layer share, plus two controls reviewers will ask about:
-  attention to template tokens *before* the prompt and to absolute position 0.
-- **Metrics**: EM, token-F1, **containment** (gold answer anywhere in the output: content, independent of format),
-  answer length, refusal rate, optional rescaled BERTScore-F1 (`eval.bertscore: true`, `pip install bert-score`).
-- **E1 baselines**: `eval.text_baselines: [helpful, task_text, format]` scores hand-written system prompts on the same examples.
+On by default (`wandb.enabled: true`, project `soft-system-prompt`). Runs are grouped by experiment name.
 
-## Check before the real runs
+- **Train run** per source x seed: `train/loss` every iteration; at each validation `val/em|f1|contain|len_chars`,
+  `snap/<metric>`, `snap/gap`, `snap/manifold_cos`, `attn/share_s|p0|entropy|prefix_share`, `sys/peak_mem_gb`;
+  tables of example predictions and snapped tokens; summary with best iteration, parameters, storage, time.
+- **Eval run** per experiment: `eval/results` table (one row per variant x source x seed x target, all metrics),
+  `eval/examples`, and the transfer matrices and behaviour table as text.
 
-1. **Input format** (`ssp/prompts.py: USER_TEMPLATES`) and **placement**: set them to what the paper used.
-2. **Dataset sources** (`ssp/data.py`): SQuAD, DROP, TriviaQA (rc.nocontext), GLUE, GSM8K, XSUM from the HF hub;
-   BioASQ from MRQA's test split, carved into train/val/test. `mixed` = equal share of the six main sources.
-   XSUM's hub version may need `trust_remote_code`; swap the source if it fails.
-3. **Qwen3 thinking** is off (`model.thinking: false`).
-
-## Not yet included
-
-Hallucination/safety evaluation (HaluEval, PopQA, SimpleQA, prompt injection, XSTest/OR-Bench), the auxiliary
-semantic loss (disabled in the paper), and GEPA/SPRIG optimized prompts (add them as `text_baselines` entries).
+Turn it off with `--set wandb.enabled=false` (or `WANDB_MODE=disabled`), or keep logs local with
+`wandb.mode=offline` and `wandb sync` later. If W&B is not installed or not logged in, training continues untracked.
 
 ## Tests
 
-`python -m pytest -q` runs everything on a tiny random Qwen3 model on CPU: chat-template slots (with and without a
-system role), padding and label masks, a finite-difference gradient check, all six initializations, snapping,
-attention profiling, LoRA train/restore, evaluation resume, and the full sweep CLI.
+`python -m pytest -q` runs on CPU with a tiny random Qwen3 model: chat-template slots (with and without a system
+role), padding and label masks, a finite-difference gradient check, all initializations, snapping, attention
+profiling, LoRA train/restore, evaluation resume, behaviour scoring (refusal, abstention, IFBench/IFEval
+verifiers), the LLM judge, W&B logging (against a stand-in module), config inheritance, and the full sweep CLI.

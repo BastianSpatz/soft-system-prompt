@@ -1,0 +1,10 @@
+# A40: rank-8 LoRA on q_proj/v_proj with the identical recipe, data and evaluation (Sec. 5.10).
+# Rank 1:  --set name=lora-r1_qwen3-8b train.lora_r=1 train.lora_alpha=2
+base: transfer.yaml
+name: lora-r8_qwen3-8b
+train:
+  method: lora
+  lora_r: 8
+  lora_alpha: 16
+eval:
+  text_baselines: []
