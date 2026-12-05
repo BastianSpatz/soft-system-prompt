@@ -1,0 +1,12 @@
+torch>=2.4
+transformers>=4.51
+peft>=0.13
+accelerate>=0.34
+datasets>=3.0
+tokenizers>=0.20
+pyyaml>=6.0
+numpy>=1.26
+pytest>=8.0
+# optional
+bert-score>=0.3.13      # eval.bertscore / train.select_metric=bertscore
+# bitsandbytes>=0.43    # model.load_in_4bit (bigger models on small GPUs)

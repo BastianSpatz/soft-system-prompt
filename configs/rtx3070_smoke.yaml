@@ -1,0 +1,41 @@
+# RTX 3070 (8 GB) smoke test: does the whole pipeline work on real data, and what do outputs look like?
+# Qwen3-0.6B, 2 sources x 1 seed, short training, 200 test examples per target.
+# Expected: ~20-40 min, < 5 GB VRAM.
+#   python -m ssp.sweep --config configs/rtx3070_smoke.yaml
+name: rtx3070_smoke
+out_dir: runs
+sources: [squad, sst2]
+seeds: [0]
+
+model:
+  name: Qwen/Qwen3-0.6B
+  dtype: bfloat16
+  attn_impl: sdpa
+  placement: system
+  thinking: false
+
+train:
+  method: soft
+  prompt_length: 16
+  init: mean_embeds_answer
+  lr: 1.0e-3
+  iterations: 40
+  accum: 8
+  micro_batch: 4
+  val_every: 10
+  select_metric: f1
+  max_seq_len: 512
+  snap_validation: true
+
+data:
+  n_train: 5000
+  n_val: 50
+  n_test: 200
+  data_seed: 0
+
+eval:
+  targets: [squad, bioasq, sst2, mnli]
+  batch_size: 16
+  max_new_tokens: 96
+  text_baselines: [format]
+  bertscore: false
